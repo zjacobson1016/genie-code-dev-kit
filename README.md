@@ -1,16 +1,18 @@
 # Databricks MCP Server App
 
-Host the [AI Dev Kit](https://github.com/databricks-solutions/ai-dev-kit) MCP server as a Databricks App — letting you experience 80+ Databricks tools from the AI Playground, no local setup required.
+Host the [AI Dev Kit](https://github.com/databricks-solutions/ai-dev-kit) MCP server as a Databricks App — letting you experience 80+ Databricks tools from the AI Playground or any MCP-compatible client (Cursor, Claude Code, etc.), no local setup required.
 
 ## What This Is
 
-A **3-file wrapper** that takes the open-source `databricks-mcp-server` from the [Databricks Solutions](https://github.com/databricks-solutions) team (stdio transport) and deploys it as a Databricks App with Streamable HTTP transport. The Playground auto-discovers all tools.
+A wrapper that takes the open-source `databricks-mcp-server` from the [Databricks Solutions](https://github.com/databricks-solutions) team (stdio transport) and deploys it as a Databricks App with Streamable HTTP transport. The Playground auto-discovers all tools.
 
 ```
-app.py            # 4 lines — import server, expose as HTTP
-app.yaml          # Databricks App config
+app.py            # Import server, expose as Streamable HTTP
+app.yaml          # Databricks App runtime config
+mcp_bridge.py     # Local stdio bridge for Cursor / Claude Code
 requirements.txt  # Pull ai-dev-kit from GitHub
 databricks.yml    # Databricks Asset Bundle config
+resources/        # DAB resource definitions
 ```
 
 ## Setup
@@ -35,14 +37,14 @@ databricks bundle validate
 databricks bundle deploy
 
 # Start the app (installs packages and launches the server)
-databricks bundle run mcp_ai_dev_kit
+databricks bundle run mcp_app
 
-# If using a named CLI profile, add --profile to each command:
-databricks bundle deploy --profile <profile-name>
-databricks bundle run mcp_ai_dev_kit --profile <profile-name>
+# Deploy to a specific target
+databricks bundle deploy -t prod
+databricks bundle run mcp_app -t prod
 ```
 
-> **Important:** The app name must start with `mcp-` for the Playground to discover it as a custom MCP server. The default name `mcp-ai-dev-kit` already handles this.
+> **Important:** The app name must start with `mcp-` for the Playground to discover it as a custom MCP server. The default name `mcp-ai-dev-kit-${bundle.target}` already handles this.
 
 ### Connect to AI Playground
 
@@ -51,6 +53,36 @@ databricks bundle run mcp_ai_dev_kit --profile <profile-name>
 3. Click **Tools** → **Add tool** → **MCP Servers**
 4. Add your app's MCP endpoint: `https://<app-url>/mcp`
 5. The Playground auto-discovers all 80+ tools
+
+### Connect to Cursor / Claude Code via MCP Bridge
+
+The `mcp_bridge.py` script proxies the deployed Databricks App to any stdio-based MCP client. It authenticates through the App's OAuth layer using `DatabricksMCPClient` and re-exposes all remote tools as a local stdio MCP server.
+
+Add this to your Cursor MCP config (`~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "databricks-mcp-app": {
+      "command": "python3",
+      "args": [
+        "/path/to/databricks-mcp-app/mcp_bridge.py"
+      ],
+      "env": {
+        "DATABRICKS_CONFIG_PROFILE": "your-profile",
+        "MCP_SERVER_URL": "https://<app-name>-<workspace-id>.aws.databricksapps.com/mcp"
+      }
+    }
+  }
+}
+```
+
+| Environment Variable | Description | Default |
+|---|---|---|
+| `DATABRICKS_CONFIG_PROFILE` | CLI profile for OAuth authentication | `group-demo` |
+| `MCP_SERVER_URL` | Streamable HTTP endpoint of the deployed app | *(see mcp_bridge.py)* |
+
+The bridge requires `databricks-sdk`, `databricks-mcp`, and `mcp` packages installed in the Python environment used by `command`.
 
 ## Demo Script: Usage Dashboard in 3 Prompts
 
@@ -72,19 +104,20 @@ Switch to the workspace UI — a published Lakeview dashboard, built from conver
 ```
 AI Playground ──Streamable HTTP──▶ Databricks App (this repo)
                                         │
-                                        ▼
-                                  ai-dev-kit MCP Server
-                                  (80+ tools via FastMCP)
-                                        │
-                                        ▼
-                              Databricks APIs (SDK)
-                              ├── SQL Warehouses
-                              ├── Unity Catalog
-                              ├── Jobs / Pipelines
-                              ├── Vector Search
-                              ├── Model Serving
-                              ├── Agent Bricks
-                              ├── AI/BI Dashboards
-                              ├── Genie
-                              └── ...
+Cursor / Claude Code                    │
+     │                                  ▼
+     │ stdio               ai-dev-kit MCP Server
+     ▼                     (80+ tools via FastMCP)
+  mcp_bridge.py ─── HTTP ──▶     │
+     (OAuth via SDK)             ▼
+                       Databricks APIs (SDK)
+                       ├── SQL Warehouses
+                       ├── Unity Catalog
+                       ├── Jobs / Pipelines
+                       ├── Vector Search
+                       ├── Model Serving
+                       ├── Agent Bricks
+                       ├── AI/BI Dashboards
+                       ├── Genie
+                       └── ...
 ```

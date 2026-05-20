@@ -1,0 +1,9 @@
+resources:
+  apps:
+    mcp_app:
+      name: "mcp-ai-dev-kit-${bundle.target}"
+      description: "AI Dev Kit MCP Server — 44+ Databricks tools for AI Playground"
+      source_code_path: ..
+      permissions:
+        - level: CAN_USE
+          group_name: "users"
